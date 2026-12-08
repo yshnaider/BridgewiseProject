@@ -25,6 +25,7 @@ redis-py, Docker Compose.
 - [Analysis document](#analysis-document)
 - [Worker rules](#worker-rules)
 - [Bug switches](#bug-switches)
+- [CI: GitHub Actions and Pages](#ci-github-actions-and-pages)
 - [Notes for writing tests](#notes-for-writing-tests)
 - [Windows notes](#windows-notes)
 - [Project layout](#project-layout)
@@ -529,6 +530,25 @@ stops if a clean service logs any `BUG SWITCH ON`.
 
 ---
 
+## CI: GitHub Actions and Pages
+
+`.github/workflows/tests.yml` runs on every push to `main`, on pull requests, and by
+hand (Actions -> Tests -> Run workflow). On an `ubuntu-24.04` runner it:
+
+1. starts the stack with `make up` (`.env` comes from `.env.example`);
+2. runs `pytest -n 4` and builds the Allure report;
+3. uploads the report, the raw results, `pytest.log` and all service logs
+   (`compose.log`) as the run's artifact `test-report-<run number>`;
+4. on `main` only: publishes the report to GitHub Pages,
+   https://yshnaider.github.io/BridgewiseProject/, with the trend graphs of earlier runs.
+
+The report is published even when tests fail; the run is still marked failed.
+Pull requests never publish: download their report from the run's artifacts.
+
+One-time setup: **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**.
+
+---
+
 ## Notes for writing tests
 
 - **Use host addresses:** `http://localhost:8000`, `localhost:9094`,
@@ -567,7 +587,8 @@ stops if a clean service logs any `BUG SWITCH ON`.
 
 ```
 docker-compose.yml          all services, healthchecks, startup order
-.env.example                container configuration (copied to .env by make up)
+.env.example                container configuration + BASE_URL for tests (copied to .env by make up)
+.github/workflows/tests.yml CI: stack up, pytest, Allure report to GitHub Pages
 Makefile                    up / down / logs / ps / venv / check-host / tools / smoke / mutation / report / allure
 requirements-dev.txt        host-side packages: SDKs + pytest (xdist, randomly, allure-pytest)
 pytest.ini                  testpaths, Allure results folder, INFO log capture for the report
