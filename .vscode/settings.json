@@ -1,0 +1,13 @@
+{
+    "python.terminal.useEnvFile": true,
+    // Use the project virtualenv (make venv) for running and for import resolution.
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+    // The worker imports its own modules by plain name (import analysis, import config).
+    "python.analysis.extraPaths": ["services/worker"],
+    // Test discovery: the ▶ run/debug buttons next to each test and the Testing panel.
+    // No -n here: breakpoints do not stop inside pytest-xdist worker processes.
+    "python.testing.pytestEnabled": true,
+    "python.testing.unittestEnabled": false,
+    // Own Allure results folder: discovery runs --collect-only, which would empty reports/allure-results.
+    "python.testing.pytestArgs": ["tests", "--alluredir=reports/vscode-allure-results"]
+}

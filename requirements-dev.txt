@@ -1,0 +1,11 @@
+# Host-side virtualenv (.venv): scripts/check_cb_host.py, your pytest suite,
+# and the editor (so imports in services/ resolve). The service requirement
+# files are included so the host uses the same pinned versions as the containers.
+-r services/api/requirements.txt
+-r services/worker/requirements.txt
+pytest
+pytest-xdist==3.8.0     # pytest -n 4
+pytest-randomly==5.1.0  # random test order on every run; -p no:randomly to turn it off
+allure-pytest==2.16.2   # writes Allure results; the allure CLI (scoop install allure) builds the HTML report
+httpx==0.29.0
+pydantic-settings==2.16.4

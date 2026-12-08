@@ -1,0 +1,6 @@
+fastapi==0.165.2
+uvicorn==0.55.0
+pydantic==2.14.4
+confluent-kafka==2.16.2
+couchbase==4.6.4
+redis==8.2.0

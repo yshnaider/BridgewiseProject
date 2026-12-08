@@ -1,0 +1,204 @@
+name: stockpulse
+
+# Values come from .env (copy .env.example). The ${VAR:-default} fallbacks keep
+# `docker compose up` working even without a .env file.
+
+services:
+  # ---------------------------------------------------------------- Kafka (KRaft)
+  kafka:
+    image: apache/kafka:4.3.2
+    hostname: kafka
+    ports:
+      - "9094:9094" # EXTERNAL listener, advertised as localhost:9094 for the host
+    environment:
+      CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    # Healthy only once kafka-init has created both topics. kafka-init therefore
+    # depends on kafka with service_started (not service_healthy) to avoid a deadlock.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list > /tmp/topics
+          && grep -qx prices /tmp/topics && grep -qx prices.dlq /tmp/topics
+      interval: 5s
+      timeout: 20s
+      start_period: 30s
+      retries: 40
+
+  kafka-init:
+    build: ./infra/kafka
+    image: stockpulse/kafka-init:local
+    depends_on:
+      kafka:
+        condition: service_started
+    environment:
+      BOOTSTRAP: kafka:9092
+    restart: "no"
+
+  # ---------------------------------------------------------------- Couchbase CE
+  couchbase:
+    image: couchbase:community-7.6.2
+    # Couchbase 7.6 refuses short node names, so the node is named with an FQDN.
+    # The alias makes that FQDN resolvable from every container on the network.
+    hostname: couchbase
+    domainname: stockpulse.internal
+    networks:
+      default:
+        aliases: [couchbase.stockpulse.internal]
+    ports:
+      # Published 1:1 so the alternate address "localhost" works with default ports.
+      - "8091-8097:8091-8097"
+      - "11210:11210"
+    environment:
+      CB_USER: ${CB_USER:-Administrator}
+      CB_PASS: ${CB_PASS:-password}
+    # Healthy only once couchbase-init has finished: the list-query index is online.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -sf -u "$$CB_USER:$$CB_PASS" http://localhost:8093/query/service
+          --data-urlencode 'statement=SELECT RAW state FROM system:indexes WHERE name = "idx_analysis_score"'
+          | grep -q '"online"'
+      interval: 5s
+      timeout: 10s
+      start_period: 60s
+      retries: 60
+
+  couchbase-init:
+    build: ./infra/couchbase
+    image: stockpulse/couchbase-init:local
+    depends_on:
+      couchbase:
+        condition: service_started # NOT service_healthy: couchbase becomes healthy only after this runs
+    environment:
+      CB_HOST: couchbase
+      CB_NODE_NAME: couchbase.stockpulse.internal
+      CB_USER: ${CB_USER:-Administrator}
+      CB_PASS: ${CB_PASS:-password}
+      CB_BUCKET: stockpulse
+    restart: "no"
+
+  # ---------------------------------------------------------------- StockPulse API
+  api:
+    build: ./services/api
+    image: stockpulse/api:local
+    ports:
+      - "8000:8000"
+    environment:
+      API_KEY: ${API_KEY:-dev-secret-key}
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka:9092}
+      CB_URL: ${CB_URL:-couchbase://couchbase?network=default}
+      CB_USER: ${CB_USER:-Administrator}
+      CB_PASS: ${CB_PASS:-password}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      BUG_CACHE_NO_TTL: ${BUG_CACHE_NO_TTL:-0}
+      BUG_LIST_NO_AUTH: ${BUG_LIST_NO_AUTH:-0}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      couchbase:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Also tells `up --wait` that these one-shot containers are meant to exit.
+      kafka-init:
+        condition: service_completed_successfully
+      couchbase-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # /health answers 503 when any dependency is down, so this fails then too.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 5s
+      timeout: 8s
+      start_period: 20s
+      retries: 12
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- StockPulse worker
+  worker:
+    build: ./services/worker
+    image: stockpulse/worker:local
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka:9092}
+      CB_URL: ${CB_URL:-couchbase://couchbase?network=default}
+      CB_USER: ${CB_USER:-Administrator}
+      CB_PASS: ${CB_PASS:-password}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      BUG_NO_DEDUP: ${BUG_NO_DEDUP:-0}
+      BUG_ACCEPT_STALE: ${BUG_ACCEPT_STALE:-0}
+      BUG_WINDOW_6: ${BUG_WINDOW_6:-0}
+      BUG_NO_CLAMP: ${BUG_NO_CLAMP:-0}
+      BUG_SUMMARY_SIGN: ${BUG_SUMMARY_SIGN:-0}
+      BUG_SWALLOW_INVALID: ${BUG_SWALLOW_INVALID:-0}
+      BUG_NO_CACHE_INVALIDATION: ${BUG_NO_CACHE_INVALIDATION:-0}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      couchbase:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      couchbase-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # The worker touches this file after every poll while it holds partitions,
+      # so "healthy" means "assigned and consuming".
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-alive') < 15 else 1)"]
+      interval: 3s
+      timeout: 3s
+      start_period: 20s
+      retries: 20
+    # Exits with code 1 when Couchbase or the DLQ keeps failing; the restart
+    # redelivers the uncommitted message.
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+  # ---------------------------------------------------------------- Optional tools
+  # Only started with the "tools" profile (`make tools`), so `make up`, the
+  # tests and `make mutation` never depend on it.
+  redpanda-console:
+    image: redpandadata/console:v3.15.0
+    profiles: ["tools"]
+    ports:
+      - "8080:8080" # web UI: topics, messages, consumer group lag
+    environment:
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8080/admin/health"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 12
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- Redis (cache only)
+  redis:
+    image: redis:7.4.12
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6380:6379" # host 6380: 6379 is taken by a WSL redis-server on this machine
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
