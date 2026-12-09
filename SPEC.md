@@ -173,4 +173,4 @@ Env vars, default `0`. Compose passes them as `BUG_X: ${BUG_X:-0}`. Each service
   2. For each switch: `BUG_X=1 docker compose up -d --wait --force-recreate <service>`, run pytest, record red/green, recreate the service clean.
   3. Print a table. Pytest exit code 5 ("no tests collected") is reported as "no tests", not red.
 - `README.md`: how to run, architecture, contracts, bug switches
-- `tests/`: empty except a README placeholder. The test suite is written by hand.
+- `tests/`: the pytest suite. Claude builds the framework (clients, fixtures, factories, models, waits, reporting); the test cases and the oracle are written by hand. CLAUDE.md lists who owns which file.
