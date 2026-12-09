@@ -599,19 +599,8 @@ One-time setup: **Settings -> Pages -> Build and deployment -> Source: GitHub Ac
 
 ## Notes for writing tests
 
-- **Use host addresses:** `http://localhost:8000`, `localhost:9094`,
-  `couchbase://localhost?network=external` and `redis://localhost:6380/0`.
-- **Data persists until `make down`.** Give each test its own ticker, for
-  example `"T" + uuid.uuid4().hex[:9].upper()`. That is 10 characters, starts
-  with a letter, and is alphanumeric.
-- **The worker is asynchronous.** After a POST, poll
-  `GET /v1/analysis/{ticker}` (or Couchbase) until the expected state appears,
-  with a timeout. Don't use a fixed sleep.
-- **To send invalid messages,** produce straight to `prices` on
-  `localhost:9094`; the API never publishes invalid data. Read `prices.dlq`
-  with your own consumer group.
-- **Cache entries live 60 s.** A HIT right after a worker write means the
-  invalidation failed.
+See [tests/README.md](tests/README.md): how to run the suite, its fixtures
+and helpers, and patterns for API, Kafka, DLQ and cache tests.
 
 ---
 
@@ -654,7 +643,8 @@ scripts/
   mutation.sh               one pytest run per bug switch (make mutation)
   mutation_gaps.sh          mutation check + Claude gap analysis (make mutation-gaps)
   mutation_gaps_prompt.md   the gap hunter's instructions
-tests/                      your pytest suite (a package: import as tests.<module>)
+tests/                      the pytest suite (a package: import as tests.<module>)
+  README.md                 how to run and write tests: fixtures, helpers, patterns
   conftest.py               session clients, health gate, per-test ticker + cleanup, Allure Environment panel
   config.py                 settings from env vars (pydantic-settings)
   clients/                  api_client, kafka_client, couchbase_repo, redis_client
