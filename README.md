@@ -76,6 +76,7 @@ Stop everything and delete all data with `make down`.
 | `make tools` | Start the optional [Redpanda Console](#redpanda-console) on <http://localhost:8080> |
 | `make smoke` | Run `scripts/smoke.sh`: POST → worker → GET, end to end, then delete its data |
 | `make mutation` | Turn on each bug switch in turn, run pytest, and report which switches made it fail ([details](#make-mutation)) |
+| `make mutation-gaps` | `make mutation` with 3 seeds per switch, then Claude Code explains each switch not caught in every run, with test ideas ([details](#make-mutation-gaps-the-mutation-gap-hunter)) |
 | `make report` | Run the suite with `pytest -n 4`, then `make allure`. Exits with pytest's exit code |
 | `make allure` | Build `reports/allure-report/index.html`, one self-contained file you open in a browser, from the latest run. Every pytest run writes Allure results to `reports/allure-results` (set in `pytest.ini`); VS Code runs write `reports/vscode-allure-results` instead. Each test shows its docstring as the description, and one step per action it took (API requests and responses, Kafka sends, DLQ reads, Couchbase and Redis reads, waits), with the bodies attached; the same actions are in its `log` attachment. The Environment panel shows the addresses, the bug switches the running api and worker logged as on, the random seed and the xdist workers |
 
@@ -517,16 +518,46 @@ BUG_WINDOW_6                worker  green (missed)  0     42 passed in 1.97s
 - Any other non-zero exit code counts as red. The `EXIT` column shows it: `1` means
   tests failed; `3` means the health gate in `tests/conftest.py` stopped the run.
 
-Full pytest output for every run is kept in a temp folder; the script prints its path.
-Each run also writes an Allure report: `reports/mutation/<baseline|SWITCH>.html`, built from
-`reports/mutation/results/<label>/` (the folder is emptied at the start of every `make mutation`;
-without the Allure CLI only the raw results are written).
+- **flaky catch k/N** (with `MUTATION_REPEATS=N`): caught in only k of N runs. The suite
+  caught the bug by luck of the random data or test order; a deterministic test is missing.
+
+`MUTATION_REPEATS=N make mutation` runs pytest N times per step, each with its own random
+seed (default 1). The baseline must pass all N runs.
+
+Everything goes to `reports/mutation/`, emptied at the start of every run:
+- `switches.tsv`: one row per switch, with its result and how many runs caught it;
+- `runs.tsv`: one row per pytest run, with its seed, exit code and failed tests;
+- `logs/<label>.log`: the full pytest output of each run;
+- `<label>.html`: an Allure report per run, built from `results/<label>/` (without the Allure
+  CLI only the raw results are written).
+
+A label is `baseline` or the switch name, plus `-run<k>` for runs after the first.
 `PYTEST_ARGS` changes the pytest options (default `-q -n 4`). On exit, even after
 Ctrl+C, the script recreates `api` and `worker` with every switch off. A run takes
 about 5 minutes, mostly container restarts.
 
 A switch set to `1` in `.env` would be on in every "clean" run, so the script
 stops if a clean service logs any `BUG SWITCH ON`.
+
+### `make mutation-gaps`: the mutation gap hunter
+
+`scripts/mutation_gaps.sh` runs the mutation check with 3 seeds per switch
+(`MUTATION_REPEATS`), then has Claude Code analyse every switch that is not caught in all
+runs. The instructions are in `scripts/mutation_gaps_prompt.md`. For each such switch,
+`reports/mutation/gaps.md` gives:
+- the bug, with `file:line`;
+- the SPEC rule it breaks;
+- why the suite misses it, or for a flaky catch, which random property decided it;
+- a deterministic test idea in plain words: scenario, values, and the expected result
+  with its arithmetic.
+
+Claude only gets read-only tools (`Read`, `Grep`, `Glob`): it never writes tests or changes
+files. If every switch is caught in every run, Claude is not called.
+
+- **Local use:** needs the `claude` CLI (`npm install -g @anthropic-ai/claude-code`), signed in.
+- **Settings:** `GAPS_MODEL` (default `claude-opus-5-5`) and `GAPS_BUDGET_USD` (default 5, the
+  most one analysis may spend).
+- **In CI:** see the next section.
 
 ---
 
@@ -546,6 +577,23 @@ The report is published even when tests fail; the run is still marked failed.
 Pull requests never publish: download their report from the run's artifacts.
 
 One-time setup: **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**.
+
+`.github/workflows/mutation.yml` runs `scripts/mutation_gaps.sh`:
+- **When:** on pushes to `main` that change `services/`, `tests/`, the mutation scripts or the
+  compose file; or by hand (Actions -> Mutation gaps -> Run workflow, where you can set the
+  number of runs per switch).
+- **Output:** the run's summary page shows the mutation table and the gap analysis.
+  The artifact `mutation-report-<run number>` has `gaps.md`, `runs.tsv`, the logs and the
+  Allure reports.
+- **Status:** gaps show as a warning, not a failure. The run fails only if the mutation
+  check itself fails, e.g. a red baseline.
+- **One-time setup:** add one repository secret (Settings -> Secrets and variables -> Actions):
+  - `CLAUDE_CODE_OAUTH_TOKEN`: run `claude setup-token` and paste the token. It uses your
+    Claude subscription (Pro or Max), so there is no extra cost, but it shares your usage limits.
+  - or `ANTHROPIC_API_KEY`: a Claude API key from console.anthropic.com, billed per use.
+
+  Set only one. Without either, the mutation check still runs, and only the analysis is
+  skipped.
 
 ---
 
@@ -589,7 +637,8 @@ One-time setup: **Settings -> Pages -> Build and deployment -> Source: GitHub Ac
 docker-compose.yml          all services, healthchecks, startup order
 .env.example                container configuration + BASE_URL for tests (copied to .env by make up)
 .github/workflows/tests.yml CI: stack up, pytest, Allure report to GitHub Pages
-Makefile                    up / down / logs / ps / venv / check-host / tools / smoke / mutation / report / allure
+.github/workflows/mutation.yml CI: mutation gap hunter
+Makefile                    up / down / logs / ps / venv / check-host / tools / smoke / mutation / mutation-gaps / report / allure
 requirements-dev.txt        host-side packages: SDKs + pytest (xdist, randomly, allure-pytest)
 pytest.ini                  testpaths, Allure results folder, INFO log capture for the report
 reports/                    allure-results/, allure-report/index.html, vscode-allure-results/, mutation/ (git-ignored)
@@ -603,6 +652,8 @@ scripts/
   check_cb_host.py          proves host access to Couchbase, Kafka and Redis
   smoke.sh                  end-to-end curl check (make smoke)
   mutation.sh               one pytest run per bug switch (make mutation)
+  mutation_gaps.sh          mutation check + Claude gap analysis (make mutation-gaps)
+  mutation_gaps_prompt.md   the gap hunter's instructions
 tests/                      your pytest suite (a package: import as tests.<module>)
   conftest.py               session clients, health gate, per-test ticker + cleanup, Allure Environment panel
   config.py                 settings from env vars (pydantic-settings)

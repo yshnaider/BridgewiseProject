@@ -5,7 +5,7 @@ COMPOSE := docker compose
 # Host virtualenv python (Windows layout first, then Linux/macOS).
 PY := $(firstword $(wildcard .venv/Scripts/python.exe .venv/bin/python) python3)
 
-.PHONY: up down logs ps check-host venv tools smoke mutation report allure
+.PHONY: up down logs ps check-host venv tools smoke mutation mutation-gaps report allure
 
 .env:
 	cp .env.example .env
@@ -38,8 +38,11 @@ check-host: ## prove host access to Couchbase, Kafka and Redis
 smoke: ## end-to-end curl check: POST -> worker -> GET
 	bash scripts/smoke.sh
 
-mutation: ## run pytest once per bug switch and report which ones the suite catches
+mutation: ## run pytest once per bug switch (MUTATION_REPEATS=N: N seeds each) and report which ones the suite catches
 	PY="$(PY)" bash scripts/mutation.sh
+
+mutation-gaps: ## mutation check with 3 seeds per switch, then Claude explains the gaps: reports/mutation/gaps.md
+	PY="$(PY)" bash scripts/mutation_gaps.sh
 
 report: ## run the suite (-n 4), then build the Allure report; exits with pytest's code
 	$(PY) -m pytest -n 4; status=$$?; $(MAKE) --no-print-directory allure; exit $$status
