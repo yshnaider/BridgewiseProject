@@ -3,9 +3,12 @@
 import time
 from http import HTTPStatus
 
+import pytest
+
 from tests.wait import wait_for_analysis
 
 
+@pytest.mark.smoke
 def test_lowercase_ticker_is_stored_uppercased(api_client, cb_repo, ticker):
     """A lowercase ticker in POST /v1/prices is stored and served under its uppercase form."""
     event = {"ticker": ticker.lower(), "price": 10.0, "ts": int(time.time() * 1000)}

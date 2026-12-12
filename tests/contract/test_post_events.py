@@ -13,7 +13,7 @@ NOW_MS = int(time.time() * 1000)
 # xdist workers or runs share a document. The worker never mixes extreme prices in one window.
 VALID_TICKS = [
     # regular values
-    pytest.param({"ticker": lambda t: t, "price": 187.5, "ts": NOW_MS}, id="regular"),
+    pytest.param({"ticker": lambda t: t, "price": 187.5, "ts": NOW_MS}, id="regular", marks=pytest.mark.smoke),
     pytest.param({"ticker": lambda t: t, "price": 410, "ts": NOW_MS}, id="regular-int-price"),
     pytest.param({"ticker": str.lower, "price": 172.25, "ts": NOW_MS}, id="regular-lowercase-ticker"),
     # ticker: 1-10 letters or digits, starting with a letter

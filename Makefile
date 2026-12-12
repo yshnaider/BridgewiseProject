@@ -5,7 +5,7 @@ COMPOSE := docker compose
 # Host virtualenv python (Windows layout first, then Linux/macOS).
 PY := $(firstword $(wildcard .venv/Scripts/python.exe .venv/bin/python) python3)
 
-.PHONY: up down logs ps check-host venv tools smoke mutation mutation-gaps report allure
+.PHONY: up down logs ps check-host venv tools smoke test mutation mutation-gaps report allure
 
 .env:
 	cp .env.example .env
@@ -37,6 +37,9 @@ check-host: ## prove host access to Couchbase, Kafka and Redis
 
 smoke: ## end-to-end curl check: POST -> worker -> GET
 	bash scripts/smoke.sh
+
+test: ## run the suite; M=<group> runs a part (M=kafka, M="cache or contract"), ARGS= adds pytest options (ARGS="-n 4")
+	$(PY) -m pytest $(if $(M),-m "$(M)") $(ARGS)
 
 mutation: ## run pytest once per bug switch (MUTATION_REPEATS=N: N seeds each) and report which ones the suite catches
 	PY="$(PY)" bash scripts/mutation.sh

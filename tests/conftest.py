@@ -25,7 +25,41 @@ from tests.clients.redis_client import RedisCache
 from tests.config import get_settings
 from tests.wait import wait_until
 
-ROOT = Path(__file__).resolve().parent.parent  # where docker-compose.yml is
+TESTS_DIR = Path(__file__).resolve().parent
+ROOT = TESTS_DIR.parent  # where docker-compose.yml is
+
+
+def group_folders() -> list[str]:
+    """The folders under tests/ that hold test files: contract, kafka, cache, ..."""
+    return sorted(p.parent.name for p in TESTS_DIR.glob("*/test_*.py"))
+
+
+def pytest_configure(config):
+    """Register a marker per test folder that pytest.ini does not list yet.
+
+    pytest.ini lists the known groups with a description; this keeps a new folder
+    usable with -m (and --strict-markers happy) before it is added there.
+    """
+    registered = {line.split(":")[0].strip() for line in config.getini("markers")}
+    for group in set(group_folders()) - registered:
+        config.addinivalue_line("markers", f"{group}: tests in tests/{group}/")
+
+
+def pytest_itemcollected(item):
+    """Add the markers that follow from where a test is and how it is tagged.
+
+    - its folder name, so `pytest -m kafka` runs tests/kafka/;
+    - sanity on every smoke test, and regression on every test: the levels are
+      nested (smoke inside sanity inside regression), see pytest.ini.
+
+    Runs during collection, before -m deselects anything.
+    """
+    parts = item.path.relative_to(TESTS_DIR).parts
+    if len(parts) > 1:
+        item.add_marker(parts[0])
+    if item.get_closest_marker("smoke"):
+        item.add_marker("sanity")
+    item.add_marker("regression")
 
 
 def pytest_sessionfinish(session):

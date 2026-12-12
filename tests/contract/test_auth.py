@@ -52,6 +52,7 @@ def test_auth_is_checked_before_validation(anon_client, call):
     assert response.json() == AUTH_ERROR
 
 
+@pytest.mark.smoke
 def test_health_needs_no_key(anon_client):
     """GET /health is open. Also shows the 401s above come from the key, not a dead API."""
     response = anon_client.health()

@@ -16,13 +16,20 @@ make up          # start the stack; returns when every service is healthy
 make venv        # once: host virtualenv with requirements-dev.txt
 pytest           # the whole suite
 pytest -n 4      # in parallel (pytest-xdist); the suite must pass this way
-pytest tests/cache -k ttl                 # a subset
+pytest -m kafka                           # one group: contract, kafka, cache, pipeline
+pytest -m "cache or contract"             # several groups; -m "not kafka" skips one
+pytest tests/cache -k ttl                 # a subset by folder and test name
+pytest -m smoke                           # levels: smoke, sanity, regression (= all)
+pytest -m "sanity and cache"              # levels and groups combine
+make test M=kafka ARGS="-n 4"             # the same through make
 pytest --randomly-seed=<seed>             # replay a run's order and random data
 pytest -p no:randomly                     # fixed order, for debugging
 make report      # pytest -n 4, then the Allure report: reports/allure-report/index.html
 make mutation    # the suite once per bug switch: which bugs does it catch?
 ```
 
+- **Groups:** every test is marked with its folder name under `tests/`, so the folders are the groups: `tests/kafka/` is `-m kafka`. A new folder becomes a group on its own; add it to `markers` in `pytest.ini` to give it a description (`pytest --markers` lists them). Allure shows the group as a tag.
+- **Levels:** `smoke` (a handful of tests that prove the stack works), `sanity` (smoke plus one happy path per area), `regression` (every test). You tag tests with `@pytest.mark.smoke` or `@pytest.mark.sanity`; conftest adds `sanity` to smoke tests and `regression` to all, so the levels stay nested. To tag one case of a parametrized test: `pytest.param(..., marks=pytest.mark.smoke)`. Not the same as `make smoke`, which is the curl script.
 - **Seeds:** pytest-randomly shuffles test order and reseeds `random` before each test. The seed is printed at the top of every run and shown in the Allure Environment panel.
 - **Health gate:** if `GET /health` is not 200 at the start, the session stops with exit code 3 and tells you to run `make up`.
 - **Data:** the stack keeps its data until `make down`. Each test uses its own ticker and cleans up after itself, so you never need to reset between runs.

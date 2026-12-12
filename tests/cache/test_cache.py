@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from tests.factories import Tick, TickFactory
 from tests.oracle import Oracle
 from tests.wait import wait_for_worker
@@ -19,6 +21,7 @@ def get_analysis_ok(api_client, ticker: str):
     return response
 
 
+@pytest.mark.smoke
 def test_first_miss_second_hit_api_header(api_client, kafka, ticker):
     tick = TickFactory(ticker).next()
     assert api_client.post_price(tick.api_body()).status_code == 202
@@ -53,6 +56,7 @@ def test_first_miss_second_hit_redis(api_client, kafka, redis_cache, ticker):
     assert second.json() == first.json()      # the cache returns the same document
 
 
+@pytest.mark.sanity
 def test_new_tick_invalidates_cache(api_client, kafka, redis_cache, ticker):
     """A new tick deletes the cached document: the next GET is a MISS with the new values."""
     factory, oracle = TickFactory(ticker), Oracle(ticker)

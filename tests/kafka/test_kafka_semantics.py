@@ -103,6 +103,7 @@ def test_invalid_message_goes_to_dlq(kafka, cb_repo, ticker, make_raw):
     assert cb_repo.get_analysis(ticker) is None
 
 
+@pytest.mark.sanity
 def test_window_keeps_last_5_prices_in_order(kafka, cb_repo, ticker):
     """Rule 1: 20 ticks sent quickly leave the last 5 prices in the window, oldest first."""
     factory, oracle = TickFactory(ticker), Oracle(ticker)
